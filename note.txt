@@ -1,0 +1,92 @@
+LED SIM TOOL
+
+Goal: To create music processing algorithm and led simulation tool a music reactive LED strip 
+Real Strip Hardware: WS2812B strip (60 LEDs, 1 meter) on a Seeed Studio Xiao ESP32-C3 with an INMP441 I2S MEMS microphone (single channel)
+
+
+Music Processing Algorithm (HPSS) Requirements:
+- Algorithm Stages:
+  - Continuous Audio Capture & Hop Framing
+    - Input: Continuous 1D PCM audio stream from the microphone.
+    - Output: A 1D frame of N  audio samples, emitted every M samples (hop size) with sliding ring buffer.
+    - Will run asynchronously (DMA) on real strip hardware 
+    - Configurable params in sim tool: 
+      - sample rate (options: 2KHz, 4HKz, 8KHz, 16KHz, 32Khz) (default: 16KHz)
+      - N (options: 64, 128, 256, 512, 1024, 2048) (default: 512)
+      - overlap: (options: 0-100%) (default: 50%). (M should change according to this)
+    - Stage name: audioCapture
+  - Windowed FFT & Magnitude Extraction:
+    - Input: 1D audio frame of N samples. 
+    - Output: 1D linear magnitude spectrum M(f,t) of length ((N/2)+1) bins. Phase is discarded because no audio reconstruction is needed.
+    - Configurable params in sim tool:
+      - None
+    - Stage name: compute1DSpectrum
+  - Logarithmic Band Compression:
+    - ((N/2)+1) linear FFT magnitude bins M(f,t).
+    - Output: Compressed 1D band vector B(b, t) of length K (logarithmic bands).
+    - Configurable params in sim tool: 
+      - K (Options: 4,8,16,24,32,48) (default: 24)
+    - Stage name: logStage
+  - Causal Directional Median Filtering:
+    - Input: Current band vector B(b,t) pushed into a ring buffer holding the last Lt frames
+    - Output: Two 1D vectors of length K for the current frame: harmonic spectrum H(b,t) and percussive spectrum P(b,t)
+      - Horizontal (Harmonic) Pass: For each band b, compute the median across the Lt stored frames
+      - Vertical (Percussive) Pass: On the current frame only, compute the median across Lf neighboring frequency bands
+    - Configurable params in sim tool:
+      - Lt (options: 2-15) (default: 9)
+      - Lf (options: 2-15) (default: 5)
+    - Stage name: biDirectionalMedianFiltering
+  - Log Scaling & Automatic Gain Control (AGC):
+    - Input: Raw separated vectors H(b,t) and P(b,t).
+    - Output: Normalized vectors H_normalized(b,t) and P_normalized(b,t) scaled cleanly into the [a, b] range.
+    - Configurable params in sim tool:
+      - a (options: -5-0) (default 0)
+      - b (options: 0-5)  (default 1)
+    - Stage name: automaticGainControl
+  - Dominance Policy & LED Rendering:
+    - Input: Normalized harmonic vector H_normalized(b,t) and percussive vector P_normalized(b,t).
+    - Output: RGB color array for the LED strip.
+    - Note: Stage has not been finalized at this stage.
+    - This stag decides how LEDs color and brightness is decided from H_normalized(b,t) and P_normalized(b,t) 
+    - This stage has many LED control policies selectable via dropdown:
+      - LED Policy A:
+        - Half of LED strip reacts to percussive.
+        - Half of LED strip reacts to harmonic. 
+
+
+Other Functional Requirements Of Sim Tool:
+- Option to turn ON/OFF stages: 
+  - logStage (tickbox) (default ON)
+  - automaticGainControl (tickbox) (default ON)
+- Live plots of all the outputs of stages: 
+  - biDirectionalMedianFiltering 
+  - automaticGainControl
+- Closeness to real hardware
+  - The operations and calculations of the algorithm must mimic how it would happen on the real hardware:
+    - The size of data types must match real hardware
+    - FPU availability must match
+- Live LEDs shown in GUI:
+  - Live LEDs which react in real time (colour & brightness)
+  - All LEDs arranged in straight line
+  - Number of LEDs configurable
+
+
+Sofware:
+  - Language: C/C++
+  - Create build scripts (clean build, build)
+  - Maintain changelog & README.md
+  - Git:
+    - maintain local repo 'ledsimtool'
+    - conventional style commit messages
+    - no "co-authored by claude" message in commit messages
+  - GUI:
+    - minimal
+    - dark theme  
+
+
+Audio Input Options:
+- Audio file formats: wav, mp3, flac.
+  - when input is from preloaded audio file, it must be streamed like real time data from microphone
+  - option to play/pause current audio file
+  - progress bar with option to skip forward/backward (like in media players)
+- External microphone
