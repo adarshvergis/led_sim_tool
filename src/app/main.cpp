@@ -23,6 +23,27 @@ HDC g_dc = nullptr;
 int g_width = 1400;
 int g_height = 860;
 App *g_app = nullptr;
+bool g_ready = false;      // ImGui and GL are set up, frames may be rendered
+bool g_in_frame = false;   // guards against re-entry from WM_SIZE
+
+// Render and present one frame at the current client size.
+void render_frame()
+{
+    if (!g_ready || g_in_frame || !g_app) return;
+    g_in_frame = true;
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui_ImplWin32_NewFrame();
+    ImGui::NewFrame();
+    g_app->draw();
+    ImGui::Render();
+
+    glViewport(0, 0, g_width, g_height);
+    glClearColor(0.075f, 0.078f, 0.086f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    ::SwapBuffers(g_dc);
+    g_in_frame = false;
+}
 
 bool create_gl(HWND hwnd)
 {
@@ -133,8 +154,13 @@ static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (wp != SIZE_MINIMIZED) {
             g_width = LOWORD(lp);
             g_height = HIWORD(lp);
+            // Redraw right away: during a resize drag or maximise the main
+            // loop is not running, and the window would show stale content.
+            render_frame();
         }
         return 0;
+    case WM_ERASEBKGND:
+        return 1;   // GL paints the whole client area; avoid flicker
     case WM_DROPFILES: {
         HDROP drop = (HDROP)wp;
         wchar_t path[MAX_PATH];
@@ -194,6 +220,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int)
         std::wstring w(err.begin(), err.end());
         ::MessageBoxW(hwnd, w.c_str(), L"LED Sim Tool - audio", MB_ICONWARNING);
     }
+    g_ready = true;
 
     bool done = false;
     while (!done) {
@@ -209,19 +236,10 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int)
             continue;
         }
 
-        ImGui_ImplOpenGL3_NewFrame();
-        ImGui_ImplWin32_NewFrame();
-        ImGui::NewFrame();
-        app.draw();
-        ImGui::Render();
-
-        glViewport(0, 0, g_width, g_height);
-        glClearColor(0.075f, 0.078f, 0.086f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-        ::SwapBuffers(g_dc);
+        render_frame();
     }
 
+    g_ready = false;
     g_app = nullptr;
     app.shutdown();
 
