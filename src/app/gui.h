@@ -31,8 +31,8 @@ private:
     void draw_params();
     void draw_main();
     void draw_led_strip(float height);
-    void draw_hpss_plot(float height);
-    void draw_agc_plot(float height);
+    void draw_hpss_plots(float height);
+    void draw_seek_bar();
     void draw_status();
     void apply_params();
     void set_status(const std::string &s);
@@ -51,4 +51,12 @@ private:
     std::string status_;
     std::string file_label_;
     bool started_ = false;
+
+    // Seek bar drag state.
+    bool seeking_ = false;
+    float seek_pos_ = 0.0f;
+
+    // biDirectionalMedianFiltering plot: H and P overlaid, or in two plots.
+    bool hpss_separate_ = false;
+    double hpss_ymin_ = 1e2, hpss_ymax_ = 4.3e9;   // linked y range (separate mode)
 };

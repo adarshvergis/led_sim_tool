@@ -25,7 +25,6 @@ struct DspSnapshot {
 
     // Stage outputs (converted to float for plotting only).
     std::vector<float> harm, perc;       // biDirectionalMedianFiltering (linear)
-    std::vector<float> harm_n, perc_n;   // automaticGainControl (Q12 -> real)
     std::vector<led_rgb_t> leds;
 
     // Stats.

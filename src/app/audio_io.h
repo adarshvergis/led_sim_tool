@@ -43,11 +43,17 @@ public:
     // position.
     bool set_sample_rate(uint32_t sample_rate, int mic_index, std::string &err);
 
-    void rewind();
+    // Jump to a position in the file. Safe while playing: the audio callback
+    // applies it at the start of its next period.
+    void seek(double seconds);
+    void rewind() { seek(0.0); }
     double position_s() const;
     double length_s() const;
 
-    std::atomic<bool> monitor{true};
+    // Speaker output only; the DSP always gets the full-level signal, as the
+    // strip's microphone does not depend on the PC volume.
+    std::atomic<bool> monitor{true};     // false = muted
+    std::atomic<float> volume{0.8f};     // 0..1, linear gain
     std::atomic<bool> loop{true};
     std::atomic<bool> at_end{false};
 
@@ -68,6 +74,7 @@ private:
     uint32_t fs_ = 16000;
     Source src_ = Source::File;
     std::atomic<uint64_t> cursor_{0};
+    std::atomic<int64_t> seek_req_{-1};   // pending seek (PCM frame), -1 none
     uint64_t length_ = 0;
     std::vector<ma_device_id> capture_ids_;
 };

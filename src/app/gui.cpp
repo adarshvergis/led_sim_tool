@@ -247,15 +247,19 @@ void App::draw_source()
         ImGui::SameLine();
         bool loop = audio_.loop;
         if (ImGui::Checkbox("Loop", &loop)) audio_.loop = loop;
-        ImGui::SameLine();
-        bool mon = audio_.monitor;
-        if (ImGui::Checkbox("Monitor", &mon)) audio_.monitor = mon;
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Play the file on the speakers while streaming");
 
-        double len = audio_.length_s(), pos = audio_.position_s();
-        float frac = len > 0 ? (float)std::min(1.0, pos / len) : 0.0f;
-        std::string lbl = fmt_time(pos) + " / " + fmt_time(len) + (audio_.at_end ? "  (end)" : "");
-        ImGui::ProgressBar(frac, ImVec2(-1, 0), lbl.c_str());
+        draw_seek_bar();
+        ImGui::EndDisabled();
+
+        // Speaker volume (playback only; the DSP input is not affected).
+        bool muted = !audio_.monitor;
+        if (ImGui::Button(muted ? "Unmute" : "Mute", ImVec2(80, 0))) audio_.monitor = muted;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Speaker output only; the LEDs still react");
+        ImGui::SameLine();
+        int vol = (int)std::lround(audio_.volume.load() * 100.0f);
+        ImGui::SetNextItemWidth(-1);
+        ImGui::BeginDisabled(muted);
+        if (ImGui::SliderInt("##vol", &vol, 0, 100, "Volume %d %%")) audio_.volume = (float)vol / 100.0f;
         ImGui::EndDisabled();
     } else {
         std::string preview = (mic_index_ < 0 || mic_index_ >= (int)mics_.size())
@@ -282,6 +286,34 @@ void App::draw_source()
                 set_status("Listening on " + preview + ".");
             }
         }
+    }
+}
+
+// Progress bar that can be clicked or dragged to seek through the file.
+void App::draw_seek_bar()
+{
+    const double len = audio_.length_s();
+    float pos = seeking_ ? seek_pos_ : (float)audio_.position_s();
+    const float max = (float)std::max(len, 0.001);
+    std::string lbl = fmt_time(pos) + " / " + fmt_time(len) + (audio_.at_end ? "  (end)" : "");
+
+    ImGui::SetNextItemWidth(-1);
+    ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0.90f, 0.91f, 0.93f, 1.0f));
+    bool changed = ImGui::SliderFloat("##seek", &pos, 0.0f, max, lbl.c_str(), ImGuiSliderFlags_NoInput);
+    ImGui::PopStyleColor();
+
+    // Filled part, drawn over the frame like a progress bar.
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    const float frac = std::min(1.0f, std::max(0.0f, pos / max));
+    ImGui::GetWindowDrawList()->AddRectFilled(a, ImVec2(a.x + (b.x - a.x) * frac, b.y),
+                                              IM_COL32(82, 143, 245, 70), ImGui::GetStyle().FrameRounding);
+
+    if (ImGui::IsItemActive()) {
+        seeking_ = true;
+        seek_pos_ = pos;
+        if (changed) audio_.seek(pos);
+    } else {
+        seeking_ = false;
     }
 }
 
@@ -384,10 +416,21 @@ void App::draw_main()
     draw_led_strip(strip_h);
     ImGui::Spacing();
 
+    // Plot view selector.
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("biDirectionalMedianFiltering");
+    ImGui::SameLine();
+    ImGui::PushStyleColor(ImGuiCol_Text, kColDim);
+    ImGui::TextUnformatted(" view:");
+    ImGui::PopStyleColor();
+    ImGui::SameLine();
+    int view = hpss_separate_ ? 1 : 0;
+    if (ImGui::RadioButton("Overlay", &view, 0)) hpss_separate_ = false;
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Separate", &view, 1)) hpss_separate_ = true;
+
     float avail = ImGui::GetContentRegionAvail().y - status_h;
-    float plot_h = std::max(120.0f, avail * 0.5f - ImGui::GetStyle().ItemSpacing.y);
-    draw_hpss_plot(plot_h);
-    draw_agc_plot(plot_h);
+    draw_hpss_plots(std::max(160.0f, avail));
     draw_status();
 }
 
@@ -402,44 +445,50 @@ void App::draw_led_strip(float height)
     const size_t n = snap_.leds.size();
     if (n == 0) return;
 
+    // Square LEDs, like the 5050 WS2812B package.
     const float pitch = w / (float)n;
-    const float r = std::max(1.5f, std::min(pitch * 0.36f, height * 0.28f));
+    const float half = std::max(1.0f, std::min(pitch * 0.36f, height * 0.28f));
+    const float round = std::min(2.0f, half * 0.2f);
     const float cy = p0.y + height * 0.5f;
+
+    auto square = [&](float cx, float h, ImU32 col, float r) {
+        dl->AddRectFilled(ImVec2(cx - h, cy - h), ImVec2(cx + h, cy + h), col, r);
+    };
 
     for (size_t i = 0; i < n; i++) {
         const led_rgb_t c = snap_.leds[i];
-        const ImVec2 ctr(p0.x + pitch * ((float)i + 0.5f), cy);
+        const float cx = p0.x + pitch * ((float)i + 0.5f);
         const uint8_t dr = led_to_display(c.r), dg = led_to_display(c.g), db = led_to_display(c.b);
         const int peak = std::max(dr, std::max(dg, db));
         if (peak > 0) {
-            dl->AddCircleFilled(ctr, r * 2.0f, IM_COL32(dr, dg, db, peak / 6));
-            dl->AddCircleFilled(ctr, r * 1.4f, IM_COL32(dr, dg, db, peak / 3));
+            square(cx, half * 1.9f, IM_COL32(dr, dg, db, peak / 7), half);         // soft glow
+            square(cx, half * 1.35f, IM_COL32(dr, dg, db, peak / 3), half * 0.5f);
         }
-        dl->AddCircleFilled(ctr, r, peak > 0 ? IM_COL32(dr, dg, db, 255) : IM_COL32(32, 32, 36, 255));
-        dl->AddCircle(ctr, r, IM_COL32(60, 60, 66, 255));
+        square(cx, half, peak > 0 ? IM_COL32(dr, dg, db, 255) : IM_COL32(32, 32, 36, 255), round);
+        dl->AddRect(ImVec2(cx - half, cy - half), ImVec2(cx + half, cy + half),
+                    IM_COL32(60, 60, 66, 255), round);
     }
 }
 
-// Band tooltip shared by both plots.
-static void band_tooltip(const DspSnapshot &s, const char *a_name, const std::vector<float> &a,
-                         const char *b_name, const std::vector<float> &b)
+// Band tooltip: frequency range plus H and P at the hovered band.
+static void band_tooltip(const DspSnapshot &s)
 {
     if (!ImPlot::IsPlotHovered() || s.k_eff == 0) return;
     ImPlotPoint mp = ImPlot::GetPlotMousePos();
     int i = (int)std::lround(mp.x);
-    if (i < 0 || i >= (int)s.k_eff || (size_t)i >= a.size() || (size_t)i >= s.band_lo_hz.size()) return;
+    if (i < 0 || (size_t)i >= s.harm.size() || (size_t)i >= s.band_lo_hz.size()) return;
     ImGui::BeginTooltip();
     if (s.params.log_stage_on)
         ImGui::Text("band %d: %.0f - %.0f Hz", i, s.band_lo_hz[(size_t)i],
                     s.band_hi_hz[(size_t)i] + (float)s.params.sample_rate / (float)s.params.n);
     else
         ImGui::Text("bin %d: %.1f Hz", i, s.band_hz[(size_t)i]);
-    ImGui::TextColored(kColH, "%s = %.4g", a_name, a[(size_t)i]);
-    ImGui::TextColored(kColP, "%s = %.4g", b_name, b[(size_t)i]);
+    ImGui::TextColored(kColH, "H = %.4g", s.harm[(size_t)i]);
+    ImGui::TextColored(kColP, "P = %.4g", s.perc[(size_t)i]);
     ImGui::EndTooltip();
 }
 
-void App::draw_hpss_plot(float height)
+void App::draw_hpss_plots(float height)
 {
     const int k = (int)snap_.harm.size();
     // Log axis: offset by 1 so silent bands stay drawable.
@@ -451,53 +500,36 @@ void App::draw_hpss_plot(float height)
         p[(size_t)i] = snap_.perc[(size_t)i] + 1.0f;
     }
 
-    if (ImPlot::BeginPlot("biDirectionalMedianFiltering  -  H(b,t), P(b,t)", ImVec2(-1, height),
-                          ImPlotFlags_NoMenus)) {
-        ImPlot::SetupAxes(snap_.params.log_stage_on ? "band" : "bin", "linear magnitude");
+    ImPlotSpec sh(ImPlotProp_LineColor, kColH, ImPlotProp_LineWeight, 2.0f);
+    ImPlotSpec sp(ImPlotProp_LineColor, kColP, ImPlotProp_LineWeight, 2.0f);
+    if (k <= 64) {
+        sh.Marker = ImPlotMarker_Circle; sh.MarkerSize = 3;
+        sp.Marker = ImPlotMarker_Circle; sp.MarkerSize = 3;
+    }
+    const char *xlabel = snap_.params.log_stage_on ? "band" : "bin";
+
+    // One plot with axes set up like the others. In separate mode the y axes
+    // are linked, so H and P stay on the same scale.
+    auto plot = [&](const char *title, float ph, bool draw_h, bool draw_p) {
+        if (!ImPlot::BeginPlot(title, ImVec2(-1, ph), ImPlotFlags_NoMenus)) return;
+        ImPlot::SetupAxes(xlabel, "linear magnitude");
         ImPlot::SetupAxisScale(ImAxis_Y1, ImPlotScale_Log10);
         ImPlot::SetupAxisLimits(ImAxis_X1, -0.5, std::max(1, k) - 0.5, ImPlotCond_Always);
         ImPlot::SetupAxisLimits(ImAxis_Y1, 1e2, 4.3e9, ImPlotCond_Once);
+        if (hpss_separate_) ImPlot::SetupAxisLinks(ImAxis_Y1, &hpss_ymin_, &hpss_ymax_);
         ImPlot::SetupLegend(ImPlotLocation_NorthEast);
-
-        ImPlotSpec sh(ImPlotProp_LineColor, kColH, ImPlotProp_LineWeight, 2.0f);
-        ImPlotSpec sp(ImPlotProp_LineColor, kColP, ImPlotProp_LineWeight, 2.0f);
-        if (k <= 64) {
-            sh.Marker = ImPlotMarker_Circle; sh.MarkerSize = 3;
-            sp.Marker = ImPlotMarker_Circle; sp.MarkerSize = 3;
-        }
-        if (k > 0) {
-            ImPlot::PlotLine("H (harmonic)", h.data(), k, 1.0, 0.0, sh);
-            ImPlot::PlotLine("P (percussive)", p.data(), k, 1.0, 0.0, sp);
-        }
-        band_tooltip(snap_, "H", snap_.harm, "P", snap_.perc);
+        if (k > 0 && draw_h) ImPlot::PlotLine("H (harmonic)", h.data(), k, 1.0, 0.0, sh);
+        if (k > 0 && draw_p) ImPlot::PlotLine("P (percussive)", p.data(), k, 1.0, 0.0, sp);
+        band_tooltip(snap_);
         ImPlot::EndPlot();
-    }
-}
+    };
 
-void App::draw_agc_plot(float height)
-{
-    const int k = (int)snap_.harm_n.size();
-    const double a = snap_.params.a_tenths / 10.0, b = snap_.params.b_tenths / 10.0;
-    if (ImPlot::BeginPlot("automaticGainControl  -  H_normalized(b,t), P_normalized(b,t)",
-                          ImVec2(-1, height), ImPlotFlags_NoMenus)) {
-        ImPlot::SetupAxes(snap_.params.log_stage_on ? "band" : "bin", "normalized");
-        ImPlot::SetupAxisLimits(ImAxis_X1, -0.5, std::max(1, k) - 0.5, ImPlotCond_Always);
-        ImPlot::SetupAxisLimits(ImAxis_Y1, a, b > a ? b : a + 0.1, ImPlotCond_Always);
-        ImPlot::SetupLegend(ImPlotLocation_NorthEast);
-
-        if (k > 0 && k <= 96) {
-            ImPlotSpec sh(ImPlotProp_FillColor, kColH, ImPlotProp_LineColor, kColH);
-            ImPlotSpec sp(ImPlotProp_FillColor, kColP, ImPlotProp_LineColor, kColP);
-            ImPlot::PlotBars("Hn (harmonic)", snap_.harm_n.data(), k, 0.38, -0.2, sh);
-            ImPlot::PlotBars("Pn (percussive)", snap_.perc_n.data(), k, 0.38, 0.2, sp);
-        } else if (k > 0) {
-            ImPlotSpec sh(ImPlotProp_LineColor, kColH, ImPlotProp_LineWeight, 1.5f);
-            ImPlotSpec sp(ImPlotProp_LineColor, kColP, ImPlotProp_LineWeight, 1.5f);
-            ImPlot::PlotLine("Hn (harmonic)", snap_.harm_n.data(), k, 1.0, 0.0, sh);
-            ImPlot::PlotLine("Pn (percussive)", snap_.perc_n.data(), k, 1.0, 0.0, sp);
-        }
-        band_tooltip(snap_, "Hn", snap_.harm_n, "Pn", snap_.perc_n);
-        ImPlot::EndPlot();
+    if (hpss_separate_) {
+        const float ph = std::max(80.0f, height * 0.5f - ImGui::GetStyle().ItemSpacing.y * 0.5f);
+        plot("H(b,t)  -  harmonic", ph, true, false);
+        plot("P(b,t)  -  percussive", ph, false, true);
+    } else {
+        plot("H(b,t), P(b,t)", height, true, true);
     }
 }
 

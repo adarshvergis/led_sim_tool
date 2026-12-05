@@ -43,6 +43,7 @@ bool AudioEngine::open_file(const std::wstring &path, uint32_t sample_rate, std:
     dec_ok_ = true;
     path_ = path;
     fs_ = sample_rate;
+    seek_req_ = -1;
     cursor_ = 0;
     at_end = false;
     ma_uint64 len = 0;
@@ -158,19 +159,22 @@ bool AudioEngine::set_sample_rate(uint32_t sample_rate, int mic_index, std::stri
     return true;
 }
 
-void AudioEngine::rewind()
+void AudioEngine::seek(double seconds)
 {
     if (!dec_ok_) return;
-    bool was_running = dev_ok_;
-    Source s = src_;
-    if (was_running) stop();
-    ma_decoder_seek_to_pcm_frame(&dec_, 0);
-    cursor_ = 0;
-    at_end = false;
-    if (was_running) {
-        std::string err;
-        start(s, fs_, -1, err);
+    double f = seconds * (double)fs_;
+    if (f < 0.0) f = 0.0;
+    uint64_t frame = (uint64_t)f;
+    if (length_ > 0 && frame >= length_) frame = length_ - 1;
+
+    if (dev_ok_ && src_ == Source::File) {
+        // The callback owns the decoder while playing.
+        seek_req_ = (int64_t)frame;
+    } else {
+        ma_decoder_seek_to_pcm_frame(&dec_, frame);
+        at_end = false;
     }
+    cursor_ = frame;   // show the new position immediately
 }
 
 double AudioEngine::position_s() const
@@ -204,6 +208,13 @@ void AudioEngine::push_quantised(const int32_t *src, uint32_t n)
 
 void AudioEngine::on_playback(int32_t *out, uint32_t frames)
 {
+    int64_t req = seek_req_.exchange(-1);
+    if (req >= 0 && dec_ok_) {
+        ma_decoder_seek_to_pcm_frame(&dec_, (ma_uint64)req);
+        cursor_ = (uint64_t)req;
+        at_end = false;
+    }
+
     uint32_t done = 0;
     while (done < frames && dec_ok_) {
         ma_uint64 got = 0;
@@ -224,7 +235,14 @@ void AudioEngine::on_playback(int32_t *out, uint32_t frames)
     // After the end of a file the "mic" hears silence, as on hardware.
     if (done < frames) std::memset(out + done, 0, (frames - done) * sizeof(int32_t));
     push_quantised(out, frames);
-    if (!monitor) std::memset(out, 0, frames * sizeof(int32_t));
+
+    // Speaker output: mute / volume (after the DSP copy was taken).
+    const float gain = monitor ? volume.load() : 0.0f;
+    if (gain <= 0.0f) {
+        std::memset(out, 0, frames * sizeof(int32_t));
+    } else if (gain < 0.999f) {
+        for (uint32_t i = 0; i < frames; i++) out[i] = (int32_t)((double)out[i] * gain);
+    }
 }
 
 void AudioEngine::on_capture(const int32_t *in, uint32_t frames)

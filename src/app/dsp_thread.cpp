@@ -79,8 +79,6 @@ void DspThread::apply_config()
     snap_.band_hi_hz = std::move(hi);
     snap_.harm.assign(pl.k_eff, 0.0f);
     snap_.perc.assign(pl.k_eff, 0.0f);
-    snap_.harm_n.assign(pl.k_eff, (float)pl.agc.out_a / 4096.0f);
-    snap_.perc_n.assign(pl.k_eff, (float)pl.agc.out_a / 4096.0f);
     snap_.leds.assign(pl.params.n_leds, led_rgb_t{0, 0, 0});
 }
 
@@ -91,13 +89,9 @@ void DspThread::publish(double fps, double us)
     const uint32_t k = pl.k_eff;
     snap_.harm.resize(k);
     snap_.perc.resize(k);
-    snap_.harm_n.resize(k);
-    snap_.perc_n.resize(k);
     for (uint32_t b = 0; b < k; b++) {
         snap_.harm[b] = (float)pl.harm[b];
         snap_.perc[b] = (float)pl.perc[b];
-        snap_.harm_n[b] = (float)pl.harm_n[b] / 4096.0f;
-        snap_.perc_n[b] = (float)pl.perc_n[b] / 4096.0f;
     }
     snap_.leds.assign(pl.leds, pl.leds + pl.params.n_leds);
     snap_.frames = pl.frame_count;

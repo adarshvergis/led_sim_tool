@@ -29,15 +29,16 @@ Run `build/ledsimtool.exe`.
 - **Audio input**
   - **File**: click *Open...* or drag a wav/mp3/flac file onto the window.
     - The file is decoded to mono, resampled to the selected sample rate and streamed **in real time**: the audio device clock paces it, exactly like a microphone.
-    - *Monitor* plays it on the speakers. *Loop* restarts it at the end; without *Loop*, silence follows the end of the file.
+    - Click or drag the progress bar to seek through the file. *Loop* restarts it at the end; without *Loop*, silence follows the end of the file.
+    - *Mute* and the *Volume* slider control only the speakers. The DSP always gets the full-level signal, so the LEDs react the same at any volume.
   - **Microphone**: choose a capture device and press *Start*.
 - **Parameters**: the left panel holds every stage parameter. A change is applied at the next frame boundary and resets the pipeline state. Changing the sample rate restarts the audio stream; a file keeps its position.
-- **Plots**
-  - The top plot shows the `biDirectionalMedianFiltering` output, H and P, as linear magnitudes on a log axis.
-  - The bottom plot shows the `automaticGainControl` output, Hn and Pn, on the [a, b] range.
-  - Hovering a plot shows the band's frequency range and values. Double-click a plot to fit its axes.
+- **Plot**
+  - It shows the `biDirectionalMedianFiltering` output, H and P, as linear magnitudes on a log axis.
+  - *Overlay* draws both in one plot. *Separate* draws H and P in two stacked plots whose y axes are linked.
+  - Hovering shows the band's frequency range and values. Double-click a plot to fit its axes.
 - **LED strip**
-  - The LEDs are drawn in one line, in the colours the firmware would send.
+  - The LEDs are drawn as squares (like the 5050 WS2812B package) in one line, in the colours the firmware would send.
   - LED duty is linear light, so it is shown sRGB-encoded: a dim LED looks as bright on the monitor as it would on the real strip.
 - **Status line**
   - Frame rate, DSP time per frame (host CPU, not the C3), ring-buffer fill and overruns.

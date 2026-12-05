@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- A playback volume slider and a Mute button. They affect only the speakers, not the DSP input.
+- Seeking: click or drag the progress bar to move through the current file.
+- A view option for the `biDirectionalMedianFiltering` plot: H and P overlaid, or in two stacked plots with linked y axes.
+
+### Changed
+- LEDs in the live view are drawn as squares.
+- The window redraws while it is being resized or maximised, instead of showing stale content.
+
+### Removed
+- The live plot of the `automaticGainControl` output.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added
