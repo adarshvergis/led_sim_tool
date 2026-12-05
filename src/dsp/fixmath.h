@@ -11,6 +11,13 @@
 
 #include <stdint.h>
 
+/* Per-frame DSP builds (src/dsp, -DDSP_NO_FLOAT) make the float keywords a
+ * hard error. Float literals without the keyword (x * 0.5) are caught by the
+ * Makefile's symbol check, which rejects any soft-float or libm reference. */
+#if defined(DSP_NO_FLOAT) && !defined(__cplusplus)
+#pragma GCC poison float double
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif

@@ -43,10 +43,14 @@ OPT  := -O2
 DEPS := -MMD -MP
 WARN := -Wall -Wextra
 
-# Per-frame DSP: integer only. -mgeneral-regs-only makes any float/double a
-# compile error (the ESP32-C3 has no FPU). -funsigned-char matches RISC-V.
+# Per-frame DSP: integer only, because the ESP32-C3 has no FPU.
+#  -DDSP_NO_FLOAT        poisons the float/double keywords (compile error)
+#  -mgeneral-regs-only   no FPU/SSE registers: any float that slips through
+#                        becomes a soft-float libgcc call, as on the C3, and the
+#                        symbol check below rejects it
+#  -funsigned-char       plain char is unsigned on RISC-V
 DSP_CFLAGS    := -std=c11 $(OPT) $(DEPS) $(WARN) -Wpedantic -Wconversion \
-                 -mgeneral-regs-only -funsigned-char -Isrc/dsp
+                 -DDSP_NO_FLOAT -mgeneral-regs-only -funsigned-char -Isrc/dsp
 # Configure-time design code: float allowed (soft-float on the C3).
 DESIGN_CFLAGS := -std=c11 $(OPT) $(DEPS) $(WARN) -funsigned-char -Isrc/dsp
 APP_INC       := -Isrc/dsp -Isrc/app -Ithird_party/imgui \
@@ -59,19 +63,35 @@ TP_CXXFLAGS   := -std=c++17 $(OPT) $(DEPS) -w -Ithird_party/imgui \
 TEST_CFLAGS   := -std=c11 $(OPT) $(DEPS) $(WARN) -Isrc/dsp
 
 LDFLAGS := -static -mwindows
-LDLIBS  := -lopengl32 -lgdi32 -ldwmapi -limm32 -lole32 -lcomdlg32 -lwinmm -luuid
+LDLIBS  := -lopengl32 -lgdi32 -ldwmapi -limm32 -lole32 -lcomdlg32 -lshell32 -lwinmm -luuid
 
 # ---------------------------------------------------------------- rules
 .PHONY: all test clean
 
 all: $(TARGET)
 
-$(TARGET): $(DSP_OBJ) $(DESIGN_OBJ) $(APP_OBJ) $(TP_OBJ)
+NOFLOAT_OK := $(BUILD)/dsp_nofloat.ok
+
+$(TARGET): $(DSP_OBJ) $(DESIGN_OBJ) $(APP_OBJ) $(TP_OBJ) | $(NOFLOAT_OK)
 	$(CXX) $^ -o $@ $(LDFLAGS) $(LDLIBS)
 	@echo "built $@"
 
-$(TEST): $(TEST_OBJ) $(DSP_OBJ) $(DESIGN_OBJ)
+$(TEST): $(TEST_OBJ) $(DSP_OBJ) $(DESIGN_OBJ) | $(NOFLOAT_OK)
 	$(CC) $^ -o $@ -static -lm
+
+# Hardware-fidelity check: the per-frame DSP objects may only reference each
+# other and memcpy/memmove/memset. Any soft-float helper (__mulsf3,
+# __floatsisf, ...) or libm call (sqrt, cos, ...) fails the build.
+$(NOFLOAT_OK): $(DSP_OBJ)
+	@nm -u $^ | awk 'NF==2 && $$1=="U" {print $$2}' | sort -u > $(BUILD)/dsp_undef.txt
+	@nm --defined-only $^ | awk 'NF==3 {print $$3}' | sort -u > $(BUILD)/dsp_def.txt
+	@bad=$$(comm -23 $(BUILD)/dsp_undef.txt $(BUILD)/dsp_def.txt | grep -vxE 'memcpy|memmove|memset'); \
+	 if [ -n "$$bad" ]; then \
+	   echo "error: src/dsp uses float or external code (the ESP32-C3 has no FPU):"; \
+	   echo "$$bad"; exit 1; \
+	 fi
+	@touch $@
+	@echo "src/dsp no-float check passed"
 
 test: $(TEST)
 	./$(TEST)
