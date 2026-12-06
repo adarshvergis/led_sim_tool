@@ -3,3 +3,4 @@ build/
 *.d
 *.exe
 imgui.ini
+note.txt

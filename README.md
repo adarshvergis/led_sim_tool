@@ -170,7 +170,6 @@ src/app/          Win32/OpenGL/ImGui GUI, miniaudio I/O, ring buffer, DSP thread
 tests/            test_dsp.c, plus unit/ (GoogleTest + RapidCheck suites), wb/ (white-box shims), support/
 scripts/          build / clean build (.sh and .bat), coverage.py
 third_party/      Dear ImGui 1.93.1, ImPlot 1.1, miniaudio 0.11.26; GoogleTest 1.18.0, RapidCheck (tests only; see VERSIONS.md)
-note.txt          original requirements
 ```
 
 ## Assumptions and known limits
