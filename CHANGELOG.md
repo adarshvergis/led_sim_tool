@@ -13,6 +13,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - LEDs in the live view are drawn as squares.
 - The window redraws while it is being resized or maximised, instead of showing stale content.
 
+### Fixed
+- Without OpenGL 3 (no GPU driver, or a Remote Desktop session with only OpenGL 1.1), the app aborted on its first frame. It now shows "The GUI needs OpenGL 3.0 or later." and exits.
+
 ### Removed
 - The live plot of the `automaticGainControl` output.
 

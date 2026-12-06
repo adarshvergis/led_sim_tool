@@ -210,7 +210,17 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int)
     apply_dark_theme(scale);
 
     ImGui_ImplWin32_InitForOpenGL(hwnd);
-    ImGui_ImplOpenGL3_Init();
+    if (!ImGui_ImplOpenGL3_Init()) {
+        // A 1.x context (no GPU driver, or a Remote Desktop session).
+        ::MessageBoxW(hwnd, L"The GUI needs OpenGL 3.0 or later.", L"LED Sim Tool", MB_ICONERROR);
+        ImGui_ImplWin32_Shutdown();
+        ImPlot::DestroyContext();
+        ImGui::DestroyContext();
+        destroy_gl(hwnd);
+        ::DestroyWindow(hwnd);
+        ::UnregisterClassW(wc.lpszClassName, wc.hInstance);
+        return 1;
+    }
 
     App app;
     app.hwnd = hwnd;
