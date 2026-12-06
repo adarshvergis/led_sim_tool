@@ -52,6 +52,8 @@ public:
     uint64_t overruns() const { return overruns_.load(std::memory_order_relaxed); }
 
 private:
+    friend struct SpscRingAccess;   // white-box unit tests (tests/support/access.h)
+
     std::vector<int32_t> buf_;
     const uint32_t mask_;
     std::atomic<uint32_t> head_{0};

@@ -58,6 +58,8 @@ public:
     std::atomic<bool> at_end{false};
 
 private:
+    friend struct AudioEngineAccess;   // white-box unit tests (tests/support/access.h)
+
     static void data_cb(ma_device *dev, void *out, const void *in, ma_uint32 frames);
     void on_playback(int32_t *out, uint32_t frames);
     void on_capture(const int32_t *in, uint32_t frames);

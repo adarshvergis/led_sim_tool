@@ -20,7 +20,31 @@ Both scripts accept make targets, for example `scripts/build.sh all` (no tests) 
 
 Outputs:
 - `build/ledsimtool.exe`: the simulator. It is statically linked and runs without MSYS2.
-- `build/test_dsp.exe`: the headless unit tests.
+- `build/test_dsp.exe`: the original headless DSP tests (plain C).
+- `build/unit_dsp.exe`, `build/unit_app.exe`: white-box unit tests and property-based tests (see [Tests](#tests)).
+
+## Tests
+
+`make test` (or `scripts/build.sh`) runs all three test binaries. `make unit` runs only the two GoogleTest binaries.
+
+| Binary | Covers | Frameworks |
+|---|---|---|
+| `test_dsp.exe` | the DSP pipeline end to end, against double-precision references | none (plain C) |
+| `unit_dsp.exe` | every function in `src/dsp` and `src/dsp_design`, including `static` ones | GoogleTest, RapidCheck |
+| `unit_app.exe` | every function in `src/app`: ring buffer, audio I/O, DSP thread, GUI, window | GoogleTest, RapidCheck |
+
+Every function has example-based unit tests and RapidCheck properties: model-based (against a reference implementation or a simple model), metamorphic (for example, doubling the input doubles the spectrum) and invariant checks.
+
+White-box access:
+- **C `static` functions:** a shim in `tests/wb/` `#include`s the `.c` file, renames its public symbols with macros so that they do not clash with the real object, and exports `wb_*` wrappers.
+- **C++ private members:** each class names one `friend` access struct (`tests/support/access.h`, `app_access.h`).
+- **File-local C++ functions:** the test `#include`s the `.cpp` file (`gui.cpp`, `main.cpp`).
+
+The app tests need no hardware. Audio devices use miniaudio's null backend, and ImGui runs headless: its test-engine hooks report each widget's position, and the tests click and drag with synthetic mouse events (`tests/support/imgui_harness.*`). The `WinMain` smoke test opens the real window for about a second. On a machine without OpenGL 3 (as in a Remote Desktop session), it checks the error path instead: a message box appears briefly and is dismissed automatically. The three other tests that render through OpenGL are skipped there.
+
+RapidCheck runs 100 cases per property with a random seed. A failure prints an `RC_PARAMS="reproduce=..."` line to replay it. For a longer run, set for example `RC_PARAMS="max_success=2000"`.
+
+`make coverage` builds instrumented copies in `build/cov`, runs them, and prints `scripts/coverage.py`'s per-file line and function coverage of `src/`. It fails if a function in `src/` never ran.
 
 ## Usage
 
@@ -143,9 +167,9 @@ A firmware build sized for its own settings is much smaller. For example, N = 51
 src/dsp/          per-frame DSP, integer only (portable C11, the code to port to the firmware)
 src/dsp_design/   configure-time table design (float allowed)
 src/app/          Win32/OpenGL/ImGui GUI, miniaudio I/O, ring buffer, DSP thread (C++17)
-tests/            headless unit tests (make test)
-scripts/          build / clean build (.sh and .bat)
-third_party/      Dear ImGui 1.93.1, ImPlot 1.1, miniaudio 0.11.26 (see VERSIONS.md)
+tests/            test_dsp.c, plus unit/ (GoogleTest + RapidCheck suites), wb/ (white-box shims), support/
+scripts/          build / clean build (.sh and .bat), coverage.py
+third_party/      Dear ImGui 1.93.1, ImPlot 1.1, miniaudio 0.11.26; GoogleTest 1.18.0, RapidCheck (tests only; see VERSIONS.md)
 note.txt          original requirements
 ```
 
@@ -163,5 +187,7 @@ note.txt          original requirements
 | Dear ImGui | 1.93.1 | MIT |
 | ImPlot | 1.1 | MIT |
 | miniaudio | 0.11.26 | public domain / MIT-0 |
+| GoogleTest (tests only) | 1.18.0 | BSD-3-Clause |
+| RapidCheck (tests only) | commit 2c3c436 | BSD-2-Clause |
 
 The licence texts are in each `third_party/` folder.

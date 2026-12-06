@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows [Kee
 - A playback volume slider and a Mute button. They affect only the speakers, not the DSP input.
 - Seeking: click or drag the progress bar to move through the current file.
 - A view option for the `biDirectionalMedianFiltering` plot: H and P overlaid, or in two stacked plots with linked y axes.
+- White-box unit tests and property-based tests for every function in `src/` (GoogleTest 1.18.0 and RapidCheck, vendored in `third_party/`):
+  - `build/unit_dsp.exe` covers `src/dsp` and `src/dsp_design`, including `static` functions through shims in `tests/wb/`.
+  - `build/unit_app.exe` covers the ring buffer, audio I/O (null audio backend), DSP thread, GUI (headless ImGui with synthetic mouse input) and the Win32 window code.
+  - `make test` runs them after `test_dsp.exe`. `make unit` runs only the new binaries.
+- `make coverage`: an instrumented build plus a per-function coverage report of `src/` (`scripts/coverage.py`).
 
 ### Changed
 - LEDs in the live view are drawn as squares.

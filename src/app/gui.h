@@ -26,6 +26,8 @@ public:
     void *hwnd = nullptr;   // owner window for the file dialog
 
 private:
+    friend struct AppAccess;   // white-box unit tests (tests/support/access.h)
+
     void draw_controls();
     void draw_source();
     void draw_params();

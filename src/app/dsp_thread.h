@@ -50,6 +50,8 @@ public:
     void snapshot(DspSnapshot &out);
 
 private:
+    friend struct DspThreadAccess;   // white-box unit tests (tests/support/access.h)
+
     void run();
     void apply_config();
     void publish(double fps, double us);
